@@ -1,0 +1,45 @@
+plugins {
+    id 'com.android.application'
+}
+
+def buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger()
+
+android {
+    namespace 'com.hcontrol.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.hcontrol.app'
+        minSdk 29
+        targetSdk 34
+        versionCode buildNumber
+        versionName "1.0." + buildNumber
+    }
+
+    signingConfigs {
+        release {
+            // Personal sideloaded app: fixed key so new builds install over old ones.
+            storeFile file('hcontrol.keystore')
+            storePassword 'hcontrol123'
+            keyAlias 'hcontrol'
+            keyPassword 'hcontrol123'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}

@@ -112,20 +112,29 @@ public class MainActivity extends Activity {
         loginPanel.setOrientation(LinearLayout.VERTICAL);
         loginPanel.setPadding(dp(8), dp(8), dp(8), dp(8));
         TextView hint = new TextView(this);
-        hint.setText("Log in to your router (username, password and the code shown). The app continues automatically.");
+        hint.setText("Log in to your router: username, password and the code in the box (it is case-sensitive; "
+                + "tap Refresh on the page for a new code if it is hard to read). The app continues automatically.\n"
+                + "Tip: you can also log in at http://192.168.1.1 in your phone's browser, then come back and tap Refresh.");
         hint.setPadding(dp(6), dp(6), dp(6), dp(6));
         loginPanel.addView(hint);
         loginWeb = new WebView(this);
         WebSettings s = loginWeb.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
-        s.setUseWideViewPort(true);
-        s.setLoadWithOverviewMode(true);
+        s.setUseWideViewPort(false);
+        s.setLoadWithOverviewMode(false);
         s.setBuiltInZoomControls(true);
         s.setDisplayZoomControls(false);
+        s.setCacheMode(WebSettings.LOAD_NO_CACHE);
         loginWeb.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageFinished(WebView view, String url) {
+                // Show the router's tiny code picture 3x bigger (same picture, just larger)
+                view.evaluateJavascript(
+                        "(function(){var s=document.createElement('style');" +
+                        "s.textContent='#captcha canvas{width:300px!important;height:90px!important;" +
+                        "border:1px solid #888;background:#fff}input{font-size:20px!important;min-height:40px}';" +
+                        "document.head&&document.head.appendChild(s);})()", null);
                 view.evaluateJavascript(
                         "(function(){return !!document.getElementById('contentIframe') || (document.body && document.body.innerText.indexOf('Fw ver')>=0);})()",
                         v -> { if ("true".equals(v)) onLoggedIn(); });
@@ -161,7 +170,8 @@ public class MainActivity extends Activity {
     private void showLogin() {
         mainPanel.setVisibility(View.GONE);
         loginPanel.setVisibility(View.VISIBLE);
-        loginWeb.loadUrl(Bot.BASE + "/");
+        loginWeb.setInitialScale(160);
+        loginWeb.loadUrl(Bot.BASE + "/admin/login.asp");
     }
 
     private void hideLogin() {

@@ -41,6 +41,7 @@ public class Bot {
     private final Handler main = new Handler(Looper.getMainLooper());
     private WebView wv;
     private volatile CountDownLatch nav;
+    private volatile boolean sawLoginPage;
     public final List<String> alerts = new CopyOnWriteArrayList<>();
 
     /** Must be created on the main thread. */
@@ -52,6 +53,19 @@ public class Bot {
         s.setDomStorageEnabled(true);
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
         wv.setWebViewClient(new WebViewClient() {
+            @Override
+            public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, android.webkit.WebResourceRequest req) {
+                // Never let the background browser open the login page: each load of it
+                // replaces the CAPTCHA code shown on the visible login screen.
+                String u = req.getUrl().toString();
+                if (u.contains("login.asp") || u.contains("formLogin")) {
+                    sawLoginPage = true;
+                    return new android.webkit.WebResourceResponse("text/html", "utf-8",
+                            new java.io.ByteArrayInputStream("<html><body>not logined</body></html>".getBytes()));
+                }
+                return null;
+            }
+
             @Override
             public void onPageFinished(WebView view, String url) {
                 CountDownLatch l = nav;
@@ -120,8 +134,17 @@ public class Bot {
                 boolean right = expectInUrl == null || (p.length > 1 && p[1].contains(expectInUrl));
                 if (ready && right) {
                     String txt = js("return document.body.innerText.slice(0,400);");
-                    if (txt.contains("not logined") || txt.contains("have not logined")) throw new NotLoggedInException();
+                    if (txt.contains("not logined") || txt.contains("have not logined")) {
+                        stopHere();
+                        throw new NotLoggedInException();
+                    }
                     return;
+                }
+                if (p.length > 1 && p[1].contains("login.asp")) {
+                    // the router redirected us to its login page: leave at once, because
+                    // every load of that page changes the CAPTCHA you are typing
+                    stopHere();
+                    throw new NotLoggedInException();
                 }
             }
             sleep(3000);
@@ -182,12 +205,37 @@ public class Bot {
 
     // ------------------------------------------------------------------ reads
 
+    /** Leave the current router page without running any of its redirect scripts. */
+    private void stopHere() {
+        final CountDownLatch l = new CountDownLatch(1);
+        main.post(() -> { wv.stopLoading(); wv.loadUrl("about:blank"); l.countDown(); });
+        try { l.await(5, TimeUnit.SECONDS); } catch (InterruptedException ignored) { }
+    }
+
+    /**
+     * Checks the login with a plain HTTP request (no page scripts, no redirects),
+     * so it never opens the router's login page and never changes the CAPTCHA.
+     */
     public boolean loggedIn() {
+        java.net.HttpURLConnection c = null;
         try {
-            open("/status.asp", "status.asp");
-            return true;
-        } catch (IOException e) {
+            c = (java.net.HttpURLConnection) new java.net.URL(BASE + "/status.asp").openConnection();
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(5000);
+            c.setReadTimeout(8000);
+            int code = c.getResponseCode();
+            if (code != 200) return false;
+            java.io.InputStream in = c.getInputStream();
+            java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+            byte[] b = new byte[4096];
+            int n;
+            while ((n = in.read(b)) > 0 && buf.size() < 200000) buf.write(b, 0, n);
+            String body = buf.toString("UTF-8");
+            return !body.contains("not logined") && !body.contains("login.asp") && body.contains("Uptime");
+        } catch (Exception e) {
             return false;
+        } finally {
+            if (c != null) c.disconnect();
         }
     }
 

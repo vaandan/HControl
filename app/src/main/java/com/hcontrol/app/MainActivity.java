@@ -45,6 +45,8 @@ public class MainActivity extends Activity {
 
     private Bot bot;
     private Store store;
+    private Creds creds;
+    private CheckBox remember;
 
     private LinearLayout mainPanel, loginPanel, list;
     private TextView status;
@@ -62,6 +64,7 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         bot = new Bot(this);
         store = new Store(this);
+        creds = new Creds(this);
         buildUi();
         current = store.all();
         render();
@@ -112,8 +115,8 @@ public class MainActivity extends Activity {
         loginPanel.setOrientation(LinearLayout.VERTICAL);
         loginPanel.setPadding(dp(8), dp(8), dp(8), dp(8));
         TextView hint = new TextView(this);
-        hint.setText("Log in to your router: username, password and the code in the box (it is case-sensitive; "
-                + "tap Refresh on the page for a new code if it is hard to read). The app continues automatically.\n"
+        hint.setText("Type the code shown in the box (case-sensitive; tap Refresh on the page for a new code if it is hard to read). "
+                + "Username and password are filled in once saved. The app continues automatically.\n"
                 + "Tip: you can also log in at http://192.168.1.1 in your phone's browser, then come back and tap Refresh.");
         hint.setPadding(dp(6), dp(6), dp(6), dp(6));
         loginPanel.addView(hint);
@@ -135,16 +138,51 @@ public class MainActivity extends Activity {
                         "s.textContent='#captcha canvas{width:300px!important;height:90px!important;" +
                         "border:1px solid #888;background:#fff}input{font-size:20px!important;min-height:40px}';" +
                         "document.head&&document.head.appendChild(s);})()", null);
+                // Fill the saved username/password, put the cursor in the code box,
+                // and offer to remember what you type when you press Login.
+                String[] saved = creds.load();
+                String fill = saved == null ? "" :
+                        "var u=document.getElementById('user'),p=document.getElementById('pass');" +
+                        "if(u&&p){u.value=" + JSONObject.quote(saved[0]) + ";p.value=" + JSONObject.quote(saved[1]) + ";}";
+                view.evaluateJavascript(
+                        "(function(){" + fill +
+                        "var c=document.getElementsByName('captchaTextBox')[0]; if(c){c.focus();}" +
+                        "var f=document.forms['cmlogin']; if(f&&!f._hc){f._hc=1;f.addEventListener('submit',function(){" +
+                        " try{HC.remember(document.getElementById('user').value,document.getElementById('pass').value);}catch(e){}});}" +
+                        "})()", null);
                 view.evaluateJavascript(
                         "(function(){return !!document.getElementById('contentIframe') || (document.body && document.body.innerText.indexOf('Fw ver')>=0);})()",
                         v -> { if ("true".equals(v)) onLoggedIn(); });
             }
         });
+        loginWeb.addJavascriptInterface(new Object() {
+            @android.webkit.JavascriptInterface
+            public void remember(String u, String p) {
+                if (remember.isChecked() && u != null && p != null && !u.isEmpty() && !p.isEmpty()) creds.save(u, p);
+            }
+        }, "HC");
         loginPanel.addView(loginWeb, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+        remember = new CheckBox(this);
+        remember.setText("Remember username & password on this phone (encrypted)");
+        remember.setChecked(true);
+        loginPanel.addView(remember);
+
+        LinearLayout lb = new LinearLayout(this);
+        Button forget = new Button(this);
+        forget.setText("Forget saved login");
+        forget.setOnClickListener(v -> {
+            creds.clear();
+            new AlertDialog.Builder(this).setMessage("Saved username and password removed from this phone.")
+                    .setPositiveButton("OK", null).show();
+            loginWeb.loadUrl(Bot.BASE + "/admin/login.asp");
+        });
+        lb.addView(forget, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         Button cancel = new Button(this);
         cancel.setText("Close");
         cancel.setOnClickListener(v -> hideLogin());
-        loginPanel.addView(cancel);
+        lb.addView(cancel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        loginPanel.addView(lb);
         loginPanel.setVisibility(View.GONE);
         root.addView(loginPanel);
 
